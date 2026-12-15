@@ -3,145 +3,122 @@
 [![CI](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/ci.yml/badge.svg)](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/codeql.yml/badge.svg)](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/codeql.yml)
 
-A Python identity-threat detection engineering project built as a separate extension of the access-governance ideas demonstrated by hACL.
+hACL ITDR Detector is a Python-based security tool for detecting suspicious authentication activity and changes to protected IP allow lists.
 
-The project combines password-spray detection, identity correlation, successful logon detection for non-active accounts, trusted-baseline allow-list monitoring, Windows Security schema adapters, deterministic timelines, and automated investigation reports. All included evidence is synthetic.
+It identifies potential password-spray attacks, correlates failed logons with successful authentication and account lockouts, and detects successful logons by inactive accounts.
 
-## Project boundary
+The tool generates alerts, investigation timelines and reports to support security analysis and incident response.
 
-This repository is not the original hACL access-list manager. It does not modify hACL history, repair access lists, authenticate users, or claim production SIEM readiness. Alerts identify evidence that requires analyst validation; they do not prove malicious intent or adversary attribution.
+Developed using synthetic Windows Security events and employee records, the project extends the access management work introduced in the [Healthcare Access List Manager (hACL)](https://github.com/theluckydraco-stack/healthcare-access-list-manager).
 
-## Detections implemented
+## Detection Strategies
 
-### Password spraying — ATT&CK T1110.003
+### Password Spraying
 
-The detector identifies failed Windows logons (`4625`) from one source IP against multiple distinct accounts inside a configurable sliding time window. It correlates:
+Detects failed logons from the same source IP across multiple accounts within a configurable time window.
 
-- successful logons (`4624`) from the same source to targeted accounts;
-- account lockouts (`4740`) affecting targeted accounts;
-- known, unknown, and privileged identities from a synthetic directory.
+The detector correlates authentication events with employee records to identify targeted privileged accounts, unknown identities, successful logons and account lockouts.
 
-### Successful logon by a non-active account — ATT&CK T1078 context
+**MITRE ATT&CK:** [T1110.003 — Password Spraying](https://attack.mitre.org/techniques/T1110/003/)
 
-A successful event `4624` generates an identity alert when the synthetic directory contains the account but its status is not `active`. Privileged non-active identities receive critical severity. The T1078 mapping is contextual and does not claim the credentials were compromised.
+### Inactive Account Logons
 
-### Allow-list integrity monitoring
+Detects successful logons by accounts marked as disabled or otherwise inactive in the employee directory. Successful logons involving privileged inactive accounts receive critical severity.
 
-The detector creates and loads a trusted baseline manifest containing:
+**MITRE ATT&CK:** [T1078 — Valid Accounts](https://attack.mitre.org/techniques/T1078/) provides context for investigating potential account misuse.
 
-- a raw-file SHA-256 digest;
-- canonical IPv4 entries;
-- byte length, asset ID, protected path, schema version, and generation time.
+### Allow-List Integrity Monitoring
 
-It detects:
+Compares the current allow list against an approved baseline using SHA-256 hashes and IP address comparisons.
 
-- added or removed allow-list entries;
-- combined entry changes;
-- raw-byte changes with no semantic entry change;
-- invalid or unreadable content;
-- missing files;
-- suspected full replacement when baseline and observed entries are disjoint.
+The detector identifies:
 
-The contextual ATT&CK mapping is **T1685 — Disable or Modify Tools**. The alert also references NIST SP 800-53 **SI-7 — Software, Firmware, and Information Integrity**.
+- Added or removed IP addresses.
+- File modifications that leave the IP entries unchanged.
+- Missing, unreadable or invalid files.
+- Suspected replacement of the allow list.
 
-## Representative Windows Security schemas
+Windows file-access events provide additional evidence about the accounts and processes accessing the monitored file.
 
-The repository includes a strict adapter for newline-delimited records shaped from the documented Windows Security event fields:
+See the [detection logic](docs/detection-logic.md) and [integrity monitoring](docs/integrity-monitoring.md) documentation for implementation details.
 
-- `4624` — successful logon;
-- `4625` — failed logon;
-- `4740` — account lockout;
-- `4663` — file access performed.
+## Supported Windows Security Events
 
-The adapter validates the provider, event ID, timestamp, computer, event-specific fields, IP addresses, logon types, file paths, access masks, process names, and subject accounts. It normalises authentication evidence into `AuthEvent` records and event `4663` evidence into `FileAccessEvent` records.
+| Event ID | Description | Detection and investigation |
+|---|---|---|
+| [4624](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624) | Successful logon | Successful authentication associated with suspected password spraying and inactive account logons. |
+| [4625](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625) | Failed logon | Password-spray detection. |
+| [4740](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4740) | Account lockout | Correlation with targeted accounts. |
+| [4663](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4663) | Object access | Investigation of access to protected allow-list files. |
 
-The sample file is `data/windows_security_events.jsonl`.
+The detector processes Windows Security event records in JSONL format, extracting relevant fields such as timestamps, account names, source IP addresses, hostnames, file paths and process names.
 
-## Detection-content validation
+Sample events are available in [`data/windows_security_events.jsonl`](data/windows_security_events.jsonl).
 
-`hacl-itdr-validate-detections` checks the Sigma and KQL drafts against repository contracts derived from representative Windows event fields and the Microsoft Sentinel `SecurityEvent` table.
+For file-access monitoring in a Windows environment, Audit File System and appropriate System Access Control Lists (SACLs) must be configured.
 
-The validator checks:
+## Detection Rules
 
-- required Sigma metadata and log source declarations;
-- event-specific field availability;
-- correlation fields and tokens;
-- Microsoft Sentinel table and column references;
-- required aggregation and time-binning expressions.
+The repository includes Sigma rules and Kusto Query Language (KQL) queries for detecting suspicious authentication and file-access activity in security monitoring environments.
 
-This is a static repository contract, not a substitute for deploying and tuning rules in a live SIEM.
+| Detection | Sigma | Microsoft Sentinel |
+|---|---|---|
+| Password spraying | [Rule](detections/sigma/password_spray.yml) | [KQL](detections/kql/password_spray.kql) |
+| Protected allow-list modification | [Rule](detections/sigma/allow_list_tampering.yml) | [KQL](detections/kql/allow_list_tampering.kql) |
 
-## Investigation timeline and report
+The rules are experimental and require validation and tuning before deployment.
 
-The timeline combines:
+## Automated Investigation Reporting
 
-- password-spray threshold crossings;
-- successful logons and lockouts associated with a spray;
-- successful logons by non-active accounts;
-- allow-list integrity changes;
-- Windows event `4663` file-access evidence;
-- cross-correlation when integrity and authentication alerts occur inside the configured window.
+The detector generates investigation reports by processing and correlating security events, identity records and allow-list changes.
 
-Output can be JSON Lines or Markdown. The report generator adds:
+### How It Works
 
-- executive counts by severity and alert type;
-- finding summaries;
-- affected identities;
-- ATT&CK context;
-- SHA-256 hashes and sizes for evidence inputs;
-- recommended actions;
-- the chronological timeline;
-- explicit trust assumptions and limitations.
-
-## Engineering evidence
-
-| Area | Evidence |
-|---|---|
-| Detection | Password spraying, inactive-account logons, and SHA-256 allow-list integrity monitoring |
-| Schema | Strict representative adapters for events 4624, 4625, 4663, and 4740 |
-| Identity | Employee, unknown-account, privileged-account, and directory-status enrichment |
-| Investigation | Success, lockout, file-access, integrity, and cross-alert timeline correlation |
-| Reporting | Evidence hashes, findings, ATT&CK context, actions, and Markdown report automation |
-| Quality | Python 3.12/3.13, Ruff, strict mypy, pytest, branch coverage |
-| Security | Strict parsers, atomic baseline writes, CodeQL, Dependabot |
-| Portability | Sigma and Microsoft Sentinel KQL drafts with field-contract validation |
-
-## Repository layout
-
-```text
-config/                 Detector thresholds
-data/                   Synthetic normalised and Windows-shaped evidence
-detections/kql/         Microsoft Sentinel KQL drafts
-detections/sigma/       Sigma detection and correlation drafts
-docs/                   Architecture, schemas, integrity, timeline, and reporting
-reports/                Sample incident and investigation reports
-schemas/                Windows, Sentinel, and detection-content contracts
-src/hacl_itdr/           Python detector package
-tests/                   Positive, negative, boundary, schema, report, and CLI tests
+```mermaid
+flowchart TD
+    A[Load and validate evidence] --> B[Apply detection logic]
+    B --> C{Alerts generated?}
+    C -->|Yes| D[Correlate events and enrich findings]
+    D --> E[Assign severity, confidence and ATT&CK context]
+    E --> F[Select recommended actions]
+    F --> G[Generate investigation timeline and report]
+    C -->|No| H[Record no detector findings]
+    H --> G
 ```
 
-## Install
+### Recommended Actions
+
+| Detection | Recommended actions |
+|---|---|
+| Password spraying | Investigate the source IP, review successful logons and verify MFA outcomes. |
+| Inactive account logon | Confirm account status, investigate the session and check for lateral movement. |
+| Allow-list modification | Preserve evidence, verify change authorisation and review file-access activity. |
+
+Recommendations are rule-based and selected according to the alert type. Duplicate recommendations are automatically removed.
+
+**Further development:** Context-aware recommendations could distinguish between unsuccessful password spraying and incidents involving successful privileged-account logons, without requiring AI.
+
+### Examples
+
+- [Sample incident report](reports/sample-incident-report.md)
+- [Sample investigation timeline](reports/sample-integrity-timeline.md)
+
+## Installation
+
+Requires Python 3.12 or later.
 
 ```bash
+git clone https://github.com/theluckydraco-stack/hacl-itdr-detector.git
+cd hacl-itdr-detector
+
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[dev]"
+python -m pip install .
 ```
 
-## Create a trusted baseline
+## Usage
 
-Run this only against a reviewed, approved allow-list state:
-
-```bash
-hacl-itdr-baseline \
-  --allow-list data/allow_list.txt \
-  --manifest data/allow_list_baseline.json \
-  --asset-id hacl-primary-allow-list
-```
-
-The manifest is a trust anchor. Protect it with restrictive permissions, change control, and an independent backup or signature in any real deployment.
-
-## Run the full Windows-schema demonstration
+Run the detector using the supplied Windows Security events, employee records and allow-list data:
 
 ```bash
 hacl-itdr \
@@ -156,69 +133,78 @@ hacl-itdr \
   --report-output output/investigation-report.md
 ```
 
-The original normalised JSONL format remains available with the default `--events-format normalised`.
+| Output | Description |
+|---|---|
+| `alerts.jsonl` | Detection results and associated evidence. |
+| `investigation-timeline.jsonl` | Chronological security events. |
+| `investigation-report.md` | Findings, affected identities and recommended actions. |
 
-## Validate detection content
-
-```bash
-hacl-itdr-validate-detections --root .
-```
-
-This command is also enforced in CI on Python 3.12 and 3.13.
-
-## Configuration
-
-```toml
-[password_spray]
-window_minutes = 10
-minimum_failed_attempts = 5
-minimum_distinct_accounts = 5
-success_correlation_minutes = 30
-duplicate_suppression_minutes = 15
-
-[integrity]
-correlation_window_minutes = 60
-```
-
-These are demonstration defaults, not universal detection standards.
-
-## Quality checks
+If you want to monitor your own allow list, create a baseline from a reviewed and approved file:
 
 ```bash
+hacl-itdr-baseline \
+  --allow-list data/allow_list.txt \
+  --manifest output/approved-baseline.json \
+  --asset-id hacl-primary-allow-list
+```
+
+Protect the baseline independently and supply its path to `--baseline` when inspecting the observed file. Adjust detection thresholds in [`config/detector.toml`](config/detector.toml) to suit your environment.
+
+For available command-line options:
+
+```bash
+hacl-itdr --help
+```
+
+## Example
+
+Running the detector against the supplied Windows Security events, employee records and allow-list data generates three alerts: one critical and two high severity.
+
+![Investigation findings](assets/images/investigation-findings.png)
+
+## Testing
+
+If you'd like to verify the detector's behaviour or make changes to the detection logic, install the development dependencies and run the following checks:
+
+```bash
+python -m pip install -e ".[dev]"
+
 ruff check src tests
 mypy src tests
 hacl-itdr-validate-detections --root .
 python -m pytest
 ```
 
-The test configuration enforces at least 90% statement and branch coverage.
+The test suite covers detection logic, event parsing, integrity monitoring and investigation reporting.
 
-## Detection-as-code notes
+All 98 tests passed, with 92.79% combined statement and branch coverage.
 
-The password-spray Sigma correlation uses a `value_count` rule grouped by source IP and counting distinct target accounts. The KQL draft uses `summarize`, `count()`, `dcount()`, and explicit `bin()` time grouping.
+![Test results](assets/images/test-results.png)
 
-The file-access Sigma and KQL drafts use event `4663`, `ObjectName`, `AccessMask`, `ProcessName`, and subject fields. Windows Audit File System and a matching object SACL must be enabled before event `4663` can provide useful evidence.
+These checks also run automatically on Python 3.12 and 3.13 through [GitHub Actions](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/ci.yml).
+
+## Limitations
+
+- Password-spray detection groups activity by source IP and may miss distributed attacks or attempts outside the configured time window.
+- Authentication events must be supplied in a supported JSONL format; native EVTX parsing and live event collection are not supported.
+- Allow-list integrity monitoring relies on an independently protected baseline.
+- Integrity alerts use the inspection time, which may prevent correlation with historical authentication events.
+- Alerts indicate activity requiring investigation, not confirmed compromise.
+- Sigma and KQL validation checks repository field definitions and required tokens; it does not execute the rules in a live SIEM.
+
+See the [architecture](docs/architecture.md) and [threat model](docs/threat-model.md) for implementation details and trust assumptions.
 
 ## Roadmap
 
-1. Password-spray detection and identity correlation — complete
-2. hACL allow-list integrity monitoring — complete
-3. Versioned investigation timeline generation — complete
-4. Representative Windows schema adapters and detection-content validation — complete
-5. Automated evidence-backed investigation reporting — complete
-6. Additional identity detections and environment-specific SIEM validation
+- Additional identity threat detections.
+- Context-aware investigation and response recommendations.
+- Historical evidence replay.
+- Validation of Sigma and KQL rules in live SIEM environments.
 
-## References
+If you have ideas for improving detection coverage or extending the investigation capabilities, I'd be interested to hear them.
 
-- MITRE ATT&CK T1110.003: https://attack.mitre.org/techniques/T1110/003/
-- MITRE ATT&CK T1078: https://attack.mitre.org/techniques/T1078/
-- MITRE ATT&CK T1685: https://attack.mitre.org/techniques/T1685/
-- NIST SP 800-53 SI-7: https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final
-- Microsoft Windows event 4624: https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624
-- Microsoft Windows event 4625: https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625
-- Microsoft Windows event 4740: https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4740
-- Microsoft Windows event 4663: https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4663
-- Microsoft Sentinel SecurityEvent: https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
-- Sigma rules: https://sigmahq.io/docs/basics/rules.html
-- Sigma correlations: https://sigmahq.io/docs/meta/correlations.html
-- KQL summarize: https://learn.microsoft.com/en-us/kusto/query/summarize-operator
+## Contributing
+
+Ideas, detection rules and improvements are welcome. See the [contribution guidelines](CONTRIBUTING.md) to get involved.
+
+Distributed under the [MIT licence](LICENSE).

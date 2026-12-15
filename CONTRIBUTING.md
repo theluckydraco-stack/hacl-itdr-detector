@@ -1,32 +1,14 @@
 # Contributing
 
-## Development setup
+There is plenty of room to extend this project, particularly its detection coverage and automated investigation capabilities. I'm interested in seeing how others would approach these problems and look forward to new ideas and contributions.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
-```
+If you'd like to contribute:
 
-## Required checks
+1. Open an issue to share an idea or suggest an improvement.
+2. Fork the repository and make your changes.
+3. Run the checks described in the [Testing](README.md#testing) section.
+4. Open a pull request explaining your changes.
 
-```bash
-ruff check src tests
-mypy src tests
-python -m pytest
-```
+Please use synthetic data when developing and testing detections.
 
-## Detection changes
-
-A detection pull request must document:
-
-- the threat behaviour and ATT&CK mapping;
-- required log sources and fields;
-- threshold rationale;
-- expected false positives and blind spots;
-- synthetic positive, negative, and boundary test cases;
-- alert-schema changes;
-- analyst validation steps.
-
-Do not add production or personal data. Use documentation-reserved IP ranges, synthetic identities, and fabricated hostnames.
+Contributions of any size are welcome.
