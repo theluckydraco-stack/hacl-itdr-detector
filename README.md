@@ -1,4 +1,4 @@
-# hACL ITDR Detector
+# Login Attack Detector
 
 [![CI](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/ci.yml/badge.svg)](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/codeql.yml/badge.svg)](https://github.com/theluckydraco-stack/hacl-itdr-detector/actions/workflows/codeql.yml)
@@ -9,7 +9,7 @@ It identifies potential password-spray attacks, correlates failed logons with su
 
 The tool generates alerts, investigation timelines and reports to support security analysis and incident response.
 
-Developed using synthetic Windows Security events and employee records, the project extends the access management work introduced in the [Healthcare Access List Manager (hACL)](https://github.com/theluckydraco-stack/healthcare-access-list-manager).
+Developed using synthetic Windows Security events and employee records, the project extends the access management work introduced in the [IP Allow List Manager (hACL)](https://github.com/theluckydraco-stack/healthcare-access-list-manager).
 
 ## Detection Strategies
 
